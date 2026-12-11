@@ -208,6 +208,7 @@ class Searches extends SL_Controller
         $this->form_validation->set_rules('employee_name', _('Name'), 'trim');
         $this->form_validation->set_rules('rent_option', _('Rent Option'), 'in_list[,empty_no,not_empty_no]');
         $this->form_validation->set_rules('reference_date', _('Reference Date'), 'callback_valid_date');
+        $this->form_validation->set_rules('include_reserved', _('Include Reserved'), 'in_list[1]');
         $this->form_validation->set_rules('search_status', ('Search Status'), 'in_list[all,status1,status2,status3,status4,status5,status6,status7,status8,status9,status10,status11,status12,status13]');
         $this->form_validation->set_rules('search_field', _('Search Field'), 'in_list[name,card_no,phone,birthday,visit_route,company]');
         if ($this->input->get('search_field') == 'birthday') {
@@ -282,6 +283,11 @@ class Searches extends SL_Controller
         }
 
         if ($this->input->get('search_status') != '' or !$this->input->get('reference_date')) {
+            return ['total' => 0];
+        }
+
+        // 예약적용이면 예약 회원이 이미 해당회원 목록에 포함되어 있다
+        if ($this->input->get('include_reserved')) {
             return ['total' => 0];
         }
 

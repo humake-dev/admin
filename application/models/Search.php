@@ -12,6 +12,12 @@ class Search extends SL_Model
     protected $all_rent=false;
     protected $reserved_only=false; // true면 기준일 이후에 시작하는(예약된) 주문만 검색
 
+    // 예약적용 : 기준일에 이용중인 주문에 더해 기준일 이후에 시작하는(예약된) 주문도 검색
+    protected function is_include_reserved()
+    {
+        return !empty($this->search['include_reserved']) and isset($this->search['user_type']) and isset($this->reference_date) and empty($this->search_pt) and empty($this->reserved_only);
+    }
+
     protected function set_search($count = false,$order='u.id',$desc=true)
     {
         $order=false;
@@ -26,11 +32,20 @@ class Search extends SL_Model
             }
         }
 
+        $include_reserved = $this->is_include_reserved();
+
         if (empty($count)) {
+            if ($include_reserved) {
+                // 정지로 변경된 날짜는 start_date, end_date에서 주문별로 계산한다
+                $change_date_select = '(null) AS change_start_date,(null) AS change_end_date,';
+            } else {
+                $change_date_select = 'if(o.stopped=1,(SELECT DATE_ADD(MAX(e.start_date),INTERVAL order_stops.stop_day_count Day) FROM order_stops WHERE order_stops.order_id=o.id AND order_stops.enable=1 AND order_stops.is_change_start_date=1 ORDER BY order_stops.id desc LIMIT 1),null) AS change_start_date,
+            if(o.stopped=1,(SELECT DATE_ADD(MAX(e.end_date),INTERVAL order_stops.stop_day_count Day) FROM order_stops WHERE order_stops.order_id=o.id AND order_stops.enable=1 ORDER BY order_stops.id desc LIMIT 1),null) AS change_end_date,';
+            }
+
             $select = 'u.*,uac.card_no,ud.token,GROUP_CONCAT(DISTINCT trainer.name) as trainer,GROUP_CONCAT(DISTINCT fc.name) as fc,r.no,
-            ((SUM(if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))) * count(distinct a.id)) DIV count(*)) as pay_total,         
-            if(o.stopped=1,(SELECT DATE_ADD(MAX(e.start_date),INTERVAL order_stops.stop_day_count Day) FROM order_stops WHERE order_stops.order_id=o.id AND order_stops.enable=1 AND order_stops.is_change_start_date=1 ORDER BY order_stops.id desc LIMIT 1),null) AS change_start_date,
-            if(o.stopped=1,(SELECT DATE_ADD(MAX(e.end_date),INTERVAL order_stops.stop_day_count Day) FROM order_stops WHERE order_stops.order_id=o.id AND order_stops.enable=1 ORDER BY order_stops.id desc LIMIT 1),null) AS change_end_date,
+            ((SUM(if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))) * count(distinct a.id)) DIV count(*)) as pay_total,
+            ' . $change_date_select . '
             (SELECT count(*) FROM product_relations WHERE product_relations.enable=1 AND product_relations.product_relation_type_id=4 AND product_relations.product_id=p.id) as is_primary,
             c.lesson_type,c.lesson_quantity,
 
@@ -61,7 +76,14 @@ class Search extends SL_Model
                 //$select .= ',(SUM(e.use_quantity)) AS use_quantity';
             }
 
-            if($desc=='desc') {
+            if ($include_reserved) {
+                // 예약상품 포함, 조건에 걸리는 주문 중 최초 시작일과 마지막 종료일
+                $stop_day = 'IFNULL((SELECT order_stops.stop_day_count FROM order_stops WHERE order_stops.order_id=o.id AND o.stopped=1 AND order_stops.enable=1%s ORDER BY order_stops.id desc LIMIT 1),0)';
+                $order = 'MAX(o.transaction_date)';
+                $select .= ',MIN(DATE_ADD(IFNULL(e.start_date,DATE(r.start_datetime)),INTERVAL ' . sprintf($stop_day, ' AND order_stops.is_change_start_date=1') . ' DAY)) as start_date,
+                MAX(DATE_ADD(IFNULL(e.end_date,DATE(r.end_datetime)),INTERVAL ' . sprintf($stop_day, '') . ' DAY)) as end_date,
+                MAX(o.transaction_date) as transaction_date';
+            } elseif($desc=='desc') {
                 if(empty($order)) {
                     $order='MAX(o.transaction_date)';
                 }
@@ -458,33 +480,38 @@ class Search extends SL_Model
                         $this->pdo->join('order_stops AS os', 'os.order_id = o.id', 'left');
                     }
                     
-                    if ($this->reserved_only) {
-                        $start_stop_day = 'if(o.stopped=1 AND os.enable=1 AND os.is_change_start_date=1,os.stop_day_count,0)';
-                        $end_stop_day = 'if(o.stopped=1 AND os.enable=1,os.stop_day_count,0)';
-                        $this->pdo->where('(
+                    $start_stop_day = 'if(o.stopped=1 AND os.enable=1 AND os.is_change_start_date=1,os.stop_day_count,0)';
+                    $end_stop_day = 'if(o.stopped=1 AND os.enable=1,os.stop_day_count,0)';
+                    $reserved_where = '(
+                        (
+                            DATE_ADD(DATE(r.start_datetime), INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
+                            AND DATE_ADD(DATE(r.end_datetime), INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
+                        ) OR (
+                            DATE_ADD(e.start_date, INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
+                            AND DATE_ADD(e.end_date, INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
+                        )
+                    )';
+
+                    $using_where = '(
                             (
-                                DATE_ADD(DATE(r.start_datetime), INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
-                                AND DATE_ADD(DATE(r.end_datetime), INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
+                                if(o.stopped=1,
+                                if(os.is_change_start_date=1,
+                                DATE_ADD(DATE(r.start_datetime), INTERVAL os.stop_day_count DAY),DATE(r.start_datetime))<="' . $this->reference_date . '" AND DATE_ADD(DATE(r.end_datetime), INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
+                                DATE(r.start_datetime)<="' . $this->reference_date . '" AND DATE(r.end_datetime)>="' . $this->reference_date . '")
                             ) OR (
-                                DATE_ADD(e.start_date, INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
-                                AND DATE_ADD(e.end_date, INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
-                            )
-                        )', null, false);
-                    } else {
-                        $this->pdo->where('(
-                                (
-                                    if(o.stopped=1,
-                                    if(os.is_change_start_date=1,
-                                    DATE_ADD(DATE(r.start_datetime), INTERVAL os.stop_day_count DAY),DATE(r.start_datetime))<="' . $this->reference_date . '" AND DATE_ADD(DATE(r.end_datetime), INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
-                                    DATE(r.start_datetime)<="' . $this->reference_date . '" AND DATE(r.end_datetime)>="' . $this->reference_date . '")
-                                ) OR (
-                                    if(o.stopped=1,
-                                    if(os.is_change_start_date=1,
-                                    DATE_ADD(e.start_date, INTERVAL os.stop_day_count DAY),e.start_date)<="' . $this->reference_date . '" AND DATE_ADD(e.end_date, INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
-                                    e.start_date<="' . $this->reference_date . '" AND e.end_date>="' . $this->reference_date . '")
-                                    )
+                                if(o.stopped=1,
+                                if(os.is_change_start_date=1,
+                                DATE_ADD(e.start_date, INTERVAL os.stop_day_count DAY),e.start_date)<="' . $this->reference_date . '" AND DATE_ADD(e.end_date, INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
+                                e.start_date<="' . $this->reference_date . '" AND e.end_date>="' . $this->reference_date . '")
                                 )
-                        ');
+                            )';
+
+                    if ($this->reserved_only) {
+                        $this->pdo->where($reserved_where, null, false);
+                    } elseif ($include_reserved) {
+                        $this->pdo->where('(' . $using_where . ' OR ' . $reserved_where . ')', null, false);
+                    } else {
+                        $this->pdo->where($using_where);
                     }
                 }
             }
@@ -496,7 +523,11 @@ class Search extends SL_Model
                 case 'free':
                     $this->pdo->where('(a.account_category_id!=' . ADD_COMMISSION . ' OR a.id is null) AND NOT EXISTS(SELECT * FROM order_transfers INNER JOIN account_orders ON order_transfers.order_id=account_orders.order_id INNER JOIN accounts ON accounts.id=account_orders.account_id WHERE o.id=order_transfers.order_id AND order_transfers.recipient_id=u.id AND accounts.enable=1 AND accounts.account_category_id!=' . ADD_COMMISSION . ')');
 
-                    if (empty($this->search_pt)) {
+                    if ($include_reserved) {
+                        // 예약 주문의 결제금액 때문에 기준일에 이용중인 기존 해당회원이 빠지지 않도록 이용중인 주문만으로도 판단한다
+                        $amount = 'if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))';
+                        $this->pdo->having('(SUM(' . $amount . ')<=0 OR SUM(if(' . $using_where . ',' . $amount . ',null))<=0)', null, false);
+                    } elseif (empty($this->search_pt)) {
                         $this->pdo->having('IF(
                             SUM(
                                 if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))
@@ -515,7 +546,11 @@ class Search extends SL_Model
                 default:
                     $this->pdo->where('(a.account_category_id!=' . ADD_COMMISSION . ')');
 
-                    if (empty($this->search_pt)) {
+                    if ($include_reserved) {
+                        // 예약 주문의 결제금액 때문에 기준일에 이용중인 기존 해당회원이 빠지지 않도록 이용중인 주문만으로도 판단한다
+                        $amount = 'if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))';
+                        $this->pdo->having('(SUM(' . $amount . ')>0 OR SUM(if(' . $using_where . ',' . $amount . ',null))>0)', null, false);
+                    } elseif (empty($this->search_pt)) {
                         $this->pdo->having('IF(
                             SUM(
                                 if(a.type="I",(a.cash+a.credit),-(a.cash+a.credit))

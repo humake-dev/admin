@@ -160,6 +160,7 @@
     <div id="fg_reference_date"
          class="col-12 col-lg-4 col-xl-3 form-group"<?php if ($reference_no_display): ?> style="display:none"<?php endif; ?>>
         <label for="s_reference_date"><?php echo _('Reference Date'); ?></label>
+        <label class="ml-3"><input type="checkbox" name="include_reserved" value="1"<?php if ($this->input->get('include_reserved')): ?> checked="checked"<?php endif; ?>> <?php echo _('Include Reserved'); ?></label>
         <?php
 
         $value_start_date = set_value('reference_date', $search_data['date']);

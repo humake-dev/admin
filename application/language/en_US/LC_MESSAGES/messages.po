@@ -6441,3 +6441,7 @@ msgstr ""
 #: controllers/Searches.php
 msgid "Reserved User"
 msgstr ""
+
+#: views/searches/search_form_default.php
+msgid "Include Reserved"
+msgstr ""

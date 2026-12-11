@@ -6467,6 +6467,10 @@ msgstr "符合条件的会员"
 msgid "Reserved User"
 msgstr "预约会员"
 
+#: views/searches/search_form_default.php
+msgid "Include Reserved"
+msgstr "包含预约"
+
 #~ msgid "end_datetime"
 #~ msgstr "종료일"
 

@@ -6469,6 +6469,10 @@ msgstr "해당회원"
 msgid "Reserved User"
 msgstr "예약회원"
 
+#: views/searches/search_form_default.php
+msgid "Include Reserved"
+msgstr "예약적용"
+
 #~ msgid ""
 #~ "The birthday search end date must smaller than more birthday search start "
 #~ "date +1 year."
