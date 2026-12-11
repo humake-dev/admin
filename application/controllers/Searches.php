@@ -248,8 +248,62 @@ class Searches extends SL_Controller
             ->setKeywords('자격증 시험')
             ->setCategory('License');
 
+        $sheet = $spreadsheet->setActiveSheetIndex(0);
+        $sheet->setTitle(_('Matched User'));
+        $this->write_user_sheet($sheet, $list);
+
+        $reserved_list = $this->get_reserved_list($list);
+        if (!empty($reserved_list['total'])) {
+            $reserved_sheet = $spreadsheet->createSheet();
+            $reserved_sheet->setTitle(_('Reserved User'));
+            $this->write_user_sheet($reserved_sheet, $reserved_list);
+        }
+
+        $filename = iconv('UTF-8', 'EUC-KR', '회원목록');
+
+        // Redirect output to a client’s web browser (Excel5)
+        header('Content-Type: application/vnd.ms-excel');
+        header('Content-Disposition: attachment;filename="' . $filename . '.xls"');
+        header('Cache-Control: max-age=0');
+
+        $objWriter = new PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+        $objWriter->save('php://output');
+    }
+
+    // 유료회원 + 과목 + 기준일 검색일 때, 기준일에 이용중인 회원($list)을 제외한 예약 회원(기준일<시작일, 기준일<종료일) 목록
+    protected function get_reserved_list(array $list)
+    {
+        if (empty($this->return_data['search_data']['search']) or !empty($this->return_data['data']['is_pt_product'])) {
+            return ['total' => 0];
+        }
+
+        if ($this->input->get('user_type') != 'default' or empty($this->return_data['search_data']['product_id'])) {
+            return ['total' => 0];
+        }
+
+        if ($this->input->get('search_status') != '' or !$this->input->get('reference_date')) {
+            return ['total' => 0];
+        }
+
+        $this->{$this->model}->reserved_only = true;
+        $reserved_list = $this->{$this->model}->get_index($this->per_page, 0);
+        $this->{$this->model}->reserved_only = false;
+
+        if (!empty($list['total']) and !empty($reserved_list['total'])) {
+            $using_ids = array_flip(array_column($list['list'], 'id'));
+            $reserved_list['list'] = array_values(array_filter($reserved_list['list'], function ($value) use ($using_ids) {
+                return !isset($using_ids[$value['id']]);
+            }));
+            $reserved_list['total'] = count($reserved_list['list']);
+        }
+
+        return $reserved_list;
+    }
+
+    protected function write_user_sheet($sheet, array $list)
+    {
         if ($this->return_data['search_data']['er_type'] == 'pt'):
-            $spreadsheet->setActiveSheetIndex(0)
+            $sheet
                 ->setCellValue('A1', _('User Name'))
                 ->setCellValue('B1', _('Gender'))
                 ->setCellValue('C1', _('Phone'))
@@ -309,7 +363,7 @@ class Searches extends SL_Controller
         
 
         if($exists_other) {
-            $spreadsheet->setActiveSheetIndex(0)
+            $sheet
                 ->setCellValue('A1', _('User Name'))
                 ->setCellValue('B1', _('Gender'))
                 ->setCellValue('C1', _('Phone'))
@@ -323,7 +377,7 @@ class Searches extends SL_Controller
                 ->setCellValue('K1', _('Total Quantity') . '/' . _('Use Quantity') . '/' . _('Remain Quantity'))
                 ->setCellValue('L1', _('Payment'));
         } else {
-            $spreadsheet->setActiveSheetIndex(0)
+            $sheet
                 ->setCellValue('A1', _('User Name'))
                 ->setCellValue('B1', _('Gender'))
                 ->setCellValue('C1', _('Phone'))
@@ -333,7 +387,7 @@ class Searches extends SL_Controller
                 ->setCellValue('G1', _('Quantity'))
                 ->setCellValue('H1', _('Total Period'))
                 ->setCellValue('I1', _('Product'))
-                ->setCellValue('K1', $i1_title)
+                ->setCellValue('J1', $i1_title)
                 ->setCellValue('K1', _('User FC'))
                 ->setCellValue('L1', _('Total Quantity') . '/' . _('Use Quantity') . '/' . _('Remain Quantity'))
                 ->setCellValue('M1', _('Payment'));
@@ -410,7 +464,7 @@ class Searches extends SL_Controller
                 }
 
                 if ($this->return_data['search_data']['er_type'] == 'pt'):
-                    $spreadsheet->setActiveSheetIndex(0)
+                    $sheet
                         ->setCellValue('A' . ($index + 2), $value['name'])
                         ->setCellValue('B' . ($index + 2), $gender)
                         ->setCellValue('C' . ($index + 2), get_hyphen_phone($value['phone']))
@@ -438,7 +492,7 @@ class Searches extends SL_Controller
 
                     if($exists_other) {
                         
-                    $spreadsheet->setActiveSheetIndex(0)
+                    $sheet
                         ->setCellValue('A' . ($index + 2), $value['name'])
                         ->setCellValue('B' . ($index + 2), $gender)
                         ->setCellValue('C' . ($index + 2), get_hyphen_phone($value['phone']))
@@ -453,7 +507,7 @@ class Searches extends SL_Controller
                         ->setCellValue('L' . ($index + 2), $pay_total);
                     } else {
                         $total_period = get_d_insert_quantity_format($value['insert_quantity'],false);
-                        $spreadsheet->setActiveSheetIndex(0)
+                        $sheet
                         ->setCellValue('A' . ($index + 2), $value['name'])
                         ->setCellValue('B' . ($index + 2), $gender)
                         ->setCellValue('C' . ($index + 2), get_hyphen_phone($value['phone']))
@@ -471,15 +525,5 @@ class Searches extends SL_Controller
                 endif;
             }
         }
-
-        $filename = iconv('UTF-8', 'EUC-KR', '회원목록');
-
-        // Redirect output to a client’s web browser (Excel5)
-        header('Content-Type: application/vnd.ms-excel');
-        header('Content-Disposition: attachment;filename="' . $filename . '.xls"');
-        header('Cache-Control: max-age=0');
-
-        $objWriter = new PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
-        $objWriter->save('php://output');
     }
 }

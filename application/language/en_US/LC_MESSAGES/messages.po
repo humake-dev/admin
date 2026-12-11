@@ -6433,3 +6433,11 @@ msgstr ""
 #, php-format
 msgid "There Are %d Visit Route"
 msgstr ""
+
+#: controllers/Searches.php
+msgid "Matched User"
+msgstr ""
+
+#: controllers/Searches.php
+msgid "Reserved User"
+msgstr ""

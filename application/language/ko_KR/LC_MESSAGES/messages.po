@@ -6461,6 +6461,14 @@ msgstr "정말로 해당 회원(이름 : %s, 카드번호 : %s)을 삭제합니�
 msgid "If Not Insert, Auto Generation"
 msgstr "미 입력시 자동생성"
 
+#: controllers/Searches.php
+msgid "Matched User"
+msgstr "해당회원"
+
+#: controllers/Searches.php
+msgid "Reserved User"
+msgstr "예약회원"
+
 #~ msgid ""
 #~ "The birthday search end date must smaller than more birthday search start "
 #~ "date +1 year."

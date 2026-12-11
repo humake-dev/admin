@@ -6459,6 +6459,14 @@ msgstr "방문경로 목록"
 msgid "There Are %d Visit Route"
 msgstr "총 <strong class=\"mark\">%d개</strong>의 방문경로가 있습니다"
 
+#: controllers/Searches.php
+msgid "Matched User"
+msgstr "符合条件的会员"
+
+#: controllers/Searches.php
+msgid "Reserved User"
+msgstr "预约会员"
+
 #~ msgid "end_datetime"
 #~ msgstr "종료일"
 

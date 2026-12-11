@@ -115,7 +115,7 @@
         if (new DateTime($search_data['date'], $search_data['timezone']) >= $current_month_first_day) {
             $write_available = true;
         } else {
-            if (new DateTime($value['end_time'], $search_data['timezone']) >= $prev_month_first_day) {
+            if (new DateTime($end_time, $search_data['timezone']) >= $prev_month_first_day) {
                 if (new DateTime($search_data['today'], $search_data['timezone']) <= $current_month_10_day) {
                     $write_available = true;
                 }

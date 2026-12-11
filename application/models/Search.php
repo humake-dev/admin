@@ -10,6 +10,7 @@ class Search extends SL_Model
     protected $search_pt = false;
     protected $all_primary=false;
     protected $all_rent=false;
+    protected $reserved_only=false; // true면 기준일 이후에 시작하는(예약된) 주문만 검색
 
     protected function set_search($count = false,$order='u.id',$desc=true)
     {
@@ -457,20 +458,34 @@ class Search extends SL_Model
                         $this->pdo->join('order_stops AS os', 'os.order_id = o.id', 'left');
                     }
                     
-                    $this->pdo->where('(
+                    if ($this->reserved_only) {
+                        $start_stop_day = 'if(o.stopped=1 AND os.enable=1 AND os.is_change_start_date=1,os.stop_day_count,0)';
+                        $end_stop_day = 'if(o.stopped=1 AND os.enable=1,os.stop_day_count,0)';
+                        $this->pdo->where('(
                             (
-                                if(o.stopped=1,
-                                if(os.is_change_start_date=1,
-                                DATE_ADD(DATE(r.start_datetime), INTERVAL os.stop_day_count DAY),DATE(r.start_datetime))<="' . $this->reference_date . '" AND DATE_ADD(DATE(r.end_datetime), INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
-                                DATE(r.start_datetime)<="' . $this->reference_date . '" AND DATE(r.end_datetime)>="' . $this->reference_date . '")
+                                DATE_ADD(DATE(r.start_datetime), INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
+                                AND DATE_ADD(DATE(r.end_datetime), INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
                             ) OR (
-                                if(o.stopped=1,
-                                if(os.is_change_start_date=1,
-                                DATE_ADD(e.start_date, INTERVAL os.stop_day_count DAY),e.start_date)<="' . $this->reference_date . '" AND DATE_ADD(e.end_date, INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
-                                e.start_date<="' . $this->reference_date . '" AND e.end_date>="' . $this->reference_date . '")
-                                )
+                                DATE_ADD(e.start_date, INTERVAL ' . $start_stop_day . ' DAY)>"' . $this->reference_date . '"
+                                AND DATE_ADD(e.end_date, INTERVAL ' . $end_stop_day . ' DAY)>"' . $this->reference_date . '"
                             )
-                    ');
+                        )', null, false);
+                    } else {
+                        $this->pdo->where('(
+                                (
+                                    if(o.stopped=1,
+                                    if(os.is_change_start_date=1,
+                                    DATE_ADD(DATE(r.start_datetime), INTERVAL os.stop_day_count DAY),DATE(r.start_datetime))<="' . $this->reference_date . '" AND DATE_ADD(DATE(r.end_datetime), INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
+                                    DATE(r.start_datetime)<="' . $this->reference_date . '" AND DATE(r.end_datetime)>="' . $this->reference_date . '")
+                                ) OR (
+                                    if(o.stopped=1,
+                                    if(os.is_change_start_date=1,
+                                    DATE_ADD(e.start_date, INTERVAL os.stop_day_count DAY),e.start_date)<="' . $this->reference_date . '" AND DATE_ADD(e.end_date, INTERVAL os.stop_day_count DAY)>="' . $this->reference_date . '",
+                                    e.start_date<="' . $this->reference_date . '" AND e.end_date>="' . $this->reference_date . '")
+                                    )
+                                )
+                        ');
+                    }
                 }
             }
 
